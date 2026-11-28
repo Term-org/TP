@@ -1,4 +1,3 @@
-# Extra packages published to the apt repository in addition to the bootstrap set.
-# Every package is built from source for every app and architecture, so keep the
-# list small: the published site must stay below 900 MB.
-packages = ["git", "openssh", "wget", "tmux", "htop", "jq", "make", "bash-completion", "curl", "busybox"]
+# Packages built by every run, in build order.
+# A package must come after the packages it needs while it is built.
+packages = ["zlib", "bzip2", "xz-utils"]

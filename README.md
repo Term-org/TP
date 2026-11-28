@@ -1,49 +1,34 @@
 # TP (Term Packages)
 
-Build system for the packages and bootstrap archives used by TermOne, TermTwo, TermThree and TermFour.
+The package build system and the main apt repository of TermOne, TermTwo, TermThree and TermFour.
+It does not use termux-packages or Docker: a bash script builds the recipes of this repository
+directly on the runner with the Android NDK.
 
-TP does not reimplement package recipes. It checks out `termux-packages`, switches it to the Term
-layout (`/data/data/<applicationId>/files/rootdir/usr`), builds everything from source inside the
-official builder image and turns the result into one bootstrap archive per app and architecture.
+## How it works
 
-## Archives
+- `packages/<name>/build.sh` is a recipe: version, source URL and SHA-256, description, license and
+  optionally `tp_step_configure`, `tp_step_make` and `tp_step_install` to replace the defaults
+  (autotools: `./configure --host=... --prefix=...`, `make`, `make install DESTDIR=...`).
+- `scripts/tp-build.sh <application-id> <arch> <package>...` builds the packages in that order.
+  Everything is built for the prefix of the app, `/data/data/<application-id>/files/rootdir/usr`,
+  so every package is built once per app and architecture.
+- Finished packages are installed into a private sysroot, so later packages find their headers
+  and libraries. Scripts get their shebang pointing into the prefix.
+- Every package becomes a `.deb`. `scripts/build-apt-repo.sh` turns them into signed apt
+  repositories that are published on GitHub Pages:
 
-For every release the following files are published:
+      https://term-org.github.io/TP/<applicationId>
 
-    bootstrap-<applicationId>-<arch>.zip
-    bootstrap-<applicationId>-<arch>.zip.sha256
+## Adding a package
 
-with `<applicationId>` in `app.term.one`, `app.term.two`, `app.term.three`, `app.term.four` and
-`<arch>` in `aarch64`, `x86_64`. An archive only works for the app it was built for, because the
-prefix path is compiled into the binaries.
+1. Create `packages/<name>/build.sh`. Get the SHA-256 of the source archive with
+   `scripts/tp-hash.sh <url>` and compare it with the checksum the project publishes.
+2. Add the name to `packages.toml`, after the packages it needs at build time
+   (`TP_PKG_BUILD_DEPENDS`).
+3. Run the **Build packages** workflow.
 
-## Releasing
+## Setup
 
-Run the **Build bootstrap archives** workflow with a release tag, or push a tag named
-`bootstrap-*`. Pin `termux_packages_ref` to a known good commit for reproducible builds.
-
-## Local build
-
-Needs Linux with Docker, `git`, `zip` and `unzip`:
-
-    bash scripts/build-bootstrap.sh app.term.one aarch64
-
-Builds on a phone are not supported, because `termux-packages` is cross-compiled.
-
-## apt repositories
-
-Every run of the workflow also publishes one signed apt repository per app to GitHub Pages:
-
-    https://term-org.github.io/TP/<applicationId>/
-
-The bootstrap archives already contain the matching `sources.list` and the public signing key
-(`keys/term-packages.gpg`), so `tn update` and `tn install` work right after the first start.
-
-One-time setup:
-
-1. Run `bash scripts/make-signing-key.sh`, commit `keys/term-packages.gpg`, store `private-key.asc`
-   in the repository secret `TERM_GPG_PRIVATE_KEY` and delete the file.
-2. In **Settings > Pages** set the source to **GitHub Actions**.
-
-Edit `packages.toml` to change which extra packages are built. Each deployment replaces the whole
-site, and GitHub Pages allows at most 1 GB, so the build stops when the site exceeds 900 MB.
+Run `bash scripts/make-signing-key.sh`, commit `keys/term-packages.gpg`, store `private-key.asc` in
+the secret `TERM_GPG_PRIVATE_KEY` and delete the file. In **Settings > Pages** set the source to
+**GitHub Actions**.
