@@ -5,7 +5,7 @@ TP_PKG_LICENSE_FILES="COPYING"
 TP_PKG_VERSION=9.4
 TP_PKG_SRCURL="https://ftp.gnu.org/gnu/coreutils/coreutils-${TP_PKG_VERSION}.tar.xz"
 TP_PKG_SRCURL_MIRRORS="https://ftpmirror.gnu.org/gnu/coreutils/coreutils-${TP_PKG_VERSION}.tar.xz"
-TP_PKG_SHA256=
+TP_PKG_SHA256=ea613a4cf44612326e917201bbbcdfbd301de21ffc3b59b6e5c07e040b275e52
 
 # These programs need the login records or a preload library that Android does not have.
 tp_step_configure() {

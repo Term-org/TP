@@ -5,7 +5,7 @@ TP_PKG_LICENSE_FILES="COPYING"
 TP_PKG_VERSION=6.4
 TP_PKG_SRCURL="https://ftp.gnu.org/gnu/ncurses/ncurses-${TP_PKG_VERSION}.tar.gz"
 TP_PKG_SRCURL_MIRRORS="https://invisible-mirror.net/archives/ncurses/ncurses-${TP_PKG_VERSION}.tar.gz"
-TP_PKG_SHA256=
+TP_PKG_SHA256=6931283d9ac87c5073f30b6290c4c75f21632bb4fc3603ac8100812bed248159
 
 # The terminfo database is compiled with tic during "make install"; that must be the tic of the
 # build machine, because the one that is built here is an Android program.

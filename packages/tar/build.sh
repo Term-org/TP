@@ -5,7 +5,7 @@ TP_PKG_LICENSE_FILES="COPYING"
 TP_PKG_VERSION=1.35
 TP_PKG_SRCURL="https://ftp.gnu.org/gnu/tar/tar-${TP_PKG_VERSION}.tar.xz"
 TP_PKG_SRCURL_MIRRORS="https://ftpmirror.gnu.org/gnu/tar/tar-${TP_PKG_VERSION}.tar.xz"
-TP_PKG_SHA256=
+TP_PKG_SHA256=4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16
 
 tp_step_configure() {
 	./configure \
