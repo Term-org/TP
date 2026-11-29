@@ -1,0 +1,48 @@
+name: Pin sources
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "Package names separated by spaces (empty: every recipe without a checksum)"
+        required: false
+        default: ""
+      force:
+        description: "Pin again, also recipes that already have a checksum"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  pin:
+    name: Pin checksums
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pin
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          options=()
+          if [ "$FORCE" = "true" ]; then
+            options+=(--force)
+          fi
+          # shellcheck disable=SC2086
+          bash scripts/tp-pin.sh "${options[@]}" $PACKAGES
+
+      - name: Commit
+        run: |
+          if git diff --quiet; then
+            echo "Nothing changed"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packages
+          git commit -m "Pin source checksums"
+          git push

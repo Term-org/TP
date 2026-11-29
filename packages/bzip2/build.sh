@@ -4,7 +4,7 @@ TP_PKG_LICENSE="bzip2-1.0.6"
 TP_PKG_LICENSE_FILES="LICENSE"
 TP_PKG_VERSION=1.0.8
 TP_PKG_SRCURL="https://sourceware.org/pub/bzip2/bzip2-${TP_PKG_VERSION}.tar.gz"
-TP_PKG_SHA256=ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
+TP_PKG_SHA256=
 
 tp_step_configure() {
 	:

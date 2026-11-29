@@ -3,13 +3,15 @@
 #
 # Usage: scripts/tp-build.sh <application-id> <arch> <package>...
 #   application-id  Android applicationId, for example app.term.one
-#   arch            aarch64 or x86_64
+#   arch            aarch64, arm or x86_64
 #   package         names of directories under packages/, in build order
 #
 # Environment:
-#   TP_NDK   path of the Android NDK (default: ANDROID_NDK_LATEST_HOME, then ANDROID_NDK_HOME)
+#   TP_NDK          path of the Android NDK (default: ANDROID_NDK_LATEST_HOME, then ANDROID_NDK_HOME)
+#   TP_KEEP_GOING   1 to go on when a package fails (packages that need it are skipped)
 #
 # Result: debs/<application-id>/<arch>/<name>_<version>_<arch>.deb
+#         work/<application-id>-<arch>/logs/<name>.log
 
 set -euo pipefail
 
@@ -23,6 +25,10 @@ step() {
     echo "==> $*"
 }
 
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/tp-fetch.sh
+. "$root/scripts/tp-fetch.sh"
+
 app_id="${1:-}"
 arch="${2:-}"
 if [ -z "$app_id" ] || [ -z "$arch" ]; then
@@ -31,18 +37,29 @@ fi
 shift 2
 packages=("$@")
 [ "${#packages[@]}" -gt 0 ] || die "no packages were given"
+keep_going="${TP_KEEP_GOING:-0}"
 
 case "$arch" in
-    aarch64) triple="aarch64-linux-android" ;;
-    x86_64) triple="x86_64-linux-android" ;;
-    *) die "unsupported architecture: $arch (use aarch64 or x86_64)" ;;
+    aarch64)
+        triple="aarch64-linux-android"
+        host="aarch64-linux-android"
+        ;;
+    arm)
+        triple="armv7a-linux-androideabi"
+        host="arm-linux-androideabi"
+        ;;
+    x86_64)
+        triple="x86_64-linux-android"
+        host="x86_64-linux-android"
+        ;;
+    *) die "unsupported architecture: $arch (use aarch64, arm or x86_64)" ;;
 esac
 
 if ! [[ "$app_id" =~ ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$ ]]; then
     die "invalid application id: $app_id"
 fi
 
-for tool in curl tar make patch sha256sum dpkg-deb sed find install du; do
+for tool in curl tar make patch sha256sum dpkg-deb sed find install du gcc xz bzip2; do
     command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
 done
 
@@ -56,28 +73,32 @@ for tool in "${triple}${api}-clang" "${triple}${api}-clang++" llvm-ar llvm-ranli
     [ -x "$toolchain/bin/$tool" ] || die "$tool was not found in the NDK"
 done
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$root/work/$app_id-$arch"
 cache="$root/work/sources"
 out="$root/debs/$app_id/$arch"
+logs="$work/logs"
 prefix="/data/data/$app_id/files/rootdir/usr"
 deps="$work/deps"
 
 rm -rf "$work" "$out"
-mkdir -p "$work" "$cache" "$out" "$deps/.installed"
+mkdir -p "$work" "$cache" "$out" "$logs" "$deps/.installed"
 
 # ---------------------------------------------------------------- toolchain
 
 export TP_PREFIX="$prefix"
 export TP_ARCH="$arch"
+export TP_HOST="$host"
 export TP_TRIPLE="$triple"
 export TP_API="$api"
+export TP_DEPS="$deps"
 export CC="$toolchain/bin/${triple}${api}-clang"
 export CXX="$toolchain/bin/${triple}${api}-clang++"
 export AR="$toolchain/bin/llvm-ar"
 export RANLIB="$toolchain/bin/llvm-ranlib"
 export STRIP="$toolchain/bin/llvm-strip"
 export NM="$toolchain/bin/llvm-nm"
+export CC_FOR_BUILD=gcc
+export BUILD_CC=gcc
 export CFLAGS="-Os -fPIC -ffunction-sections -fdata-sections"
 export CXXFLAGS="$CFLAGS"
 export CPPFLAGS="-I$deps$prefix/include"
@@ -91,7 +112,7 @@ export PKG_CONFIG_SYSROOT_DIR="$deps"
 tp_step_configure() {
     if [ -x ./configure ]; then
         # shellcheck disable=SC2086
-        ./configure --host="$TP_TRIPLE" --prefix="$TP_PREFIX" --disable-nls ${TP_PKG_CONFIGURE_ARGS:-}
+        ./configure --host="$TP_HOST" --prefix="$TP_PREFIX" --disable-nls ${TP_PKG_CONFIGURE_ARGS:-}
     fi
 }
 
@@ -104,23 +125,6 @@ tp_step_install() {
 }
 
 # ---------------------------------------------------------------- helpers
-
-# Downloads a source archive into the cache and checks its SHA-256. Prints the path of the file.
-fetch_source() {
-    local url="$1" sha="$2" file actual
-    file="$cache/$(basename "$url")"
-    if [ ! -f "$file" ]; then
-        curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 600 \
-            -o "$file.part" "$url" || die "the download failed: $url"
-        mv "$file.part" "$file"
-    fi
-    actual="$(sha256sum "$file" | cut -d' ' -f1)"
-    if [ "$actual" != "$sha" ]; then
-        rm -f "$file"
-        die "checksum mismatch for $(basename "$url"): expected $sha but got $actual (compare it with the checksum published by the project before you change the recipe)"
-    fi
-    printf '%s' "$file"
-}
 
 # Android has no /bin/sh and no /usr/bin/env, so scripts must point into the prefix.
 fix_shebangs() {
@@ -189,86 +193,125 @@ write_deb() {
     echo "built $(basename "$file") ($(du -h "$file" | cut -f1))"
 }
 
+# Prints one variable of a recipe.
+recipe_value() {
+    (
+        TP_PKG_BUILD_DEPENDS=""
+        # shellcheck disable=SC1090
+        . "$root/packages/$1/build.sh" >/dev/null 2>&1
+        printf '%s' "${!2:-}"
+    )
+}
+
 # ---------------------------------------------------------------- building a package
+
+# Runs in a subshell, so the variables and functions of one recipe never reach the next one.
+recipe_build() {
+    set -euo pipefail
+    name="$1"
+    dir="$root/packages/$name"
+    phase="start"
+    trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "tp-build: $name failed during: $phase (exit code $rc)" >&2; fi' EXIT
+
+    TP_PKG_NAME="$name"
+    TP_PKG_VERSION=""
+    TP_PKG_SRCURL=""
+    TP_PKG_SRCURL_MIRRORS=""
+    TP_PKG_SHA256=""
+    TP_PKG_DESCRIPTION=""
+    TP_PKG_LICENSE=""
+    TP_PKG_HOMEPAGE=""
+    TP_PKG_DEPENDS=""
+    TP_PKG_BUILD_DEPENDS=""
+    TP_PKG_LICENSE_FILES=""
+    TP_PKG_CONFIGURE_ARGS=""
+    # shellcheck disable=SC1091
+    . "$dir/build.sh"
+
+    phase="checking the recipe"
+    [ -n "$TP_PKG_VERSION" ] || die "$name: TP_PKG_VERSION is missing"
+    [ -n "$TP_PKG_SRCURL" ] || die "$name: TP_PKG_SRCURL is missing"
+    [ -n "$TP_PKG_DESCRIPTION" ] || die "$name: TP_PKG_DESCRIPTION is missing"
+    [ -n "$TP_PKG_LICENSE" ] || die "$name: TP_PKG_LICENSE is missing"
+    [ -n "$TP_PKG_SHA256" ] || die "$name: the checksum of the source is not pinned; run the Pin sources workflow"
+    [[ "$TP_PKG_SHA256" =~ ^[0-9a-f]{64}$ ]] || die "$name: TP_PKG_SHA256 must be 64 lowercase hex digits"
+    for dep in ${TP_PKG_BUILD_DEPENDS//,/ }; do
+        [ -e "$deps/.installed/$dep" ] || die "$name needs $dep while it is built; list $dep before it in packages.toml"
+    done
+
+    phase="downloading the source"
+    # shellcheck disable=SC2086
+    archive="$(tp_fetch "$cache" "$TP_PKG_SHA256" $TP_PKG_SRCURL $TP_PKG_SRCURL_MIRRORS)" \
+        || die "$name: no source address delivered the pinned checksum (see the lines above)"
+
+    phase="unpacking the source"
+    srcdir="$work/build/$name"
+    rm -rf "$srcdir"
+    mkdir -p "$srcdir"
+    tar -xf "$archive" -C "$srcdir" --strip-components=1
+    cd "$srcdir"
+
+    phase="applying patches"
+    for patch_file in "$dir"/*.patch; do
+        [ -e "$patch_file" ] || continue
+        patch -p1 < "$patch_file"
+    done
+
+    TP_STAGE="$work/stage/$name"
+    rm -rf "$TP_STAGE"
+    mkdir -p "$TP_STAGE"
+    export TP_PKG_NAME TP_PKG_VERSION TP_STAGE
+
+    phase="configure"
+    tp_step_configure
+    phase="make"
+    tp_step_make
+    phase="install"
+    tp_step_install
+
+    phase="post-processing"
+    install_license "$name"
+    rm -rf "$TP_STAGE$prefix/share/man" "$TP_STAGE$prefix/share/info" "$TP_STAGE$prefix/share/locale"
+    find "$TP_STAGE" -name '*.la' -delete
+    fix_shebangs "$TP_STAGE"
+    strip_binaries "$TP_STAGE"
+
+    phase="installing into the build sysroot"
+    cp -a "$TP_STAGE/." "$deps/"
+    touch "$deps/.installed/$name"
+
+    phase="creating the package"
+    write_deb "$name" "$TP_PKG_VERSION"
+}
 
 build_package() {
     local name="$1"
-    local dir="$root/packages/$name"
-    [ -f "$dir/build.sh" ] || die "unknown package: $name"
+    if [ ! -f "$root/packages/$name/build.sh" ]; then
+        echo "tp-build: unknown package: $name" >&2
+        return 1
+    fi
     step "Package $name"
+    ( recipe_build "$name" ) 2>&1 | tee "$logs/$name.log"
+}
 
-    # A subshell keeps the variables and functions of one recipe away from the next.
-    (
-        set -euo pipefail
-        phase="start"
-        trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "tp-build: $name failed during: $phase (exit code $rc)" >&2; fi' EXIT
+show_failure() {
+    local log="$logs/$1.log"
+    echo
+    echo "---- $1: lines that mention errors ----"
+    { grep -nE 'error:|Error [0-9]|fatal|undefined reference|No such file|cannot find|not found|checksum mismatch|failed' "$log" | grep -v 'Werror' | tail -n 25; } || true
+    echo "---- $1: last 25 lines ----"
+    tail -n 25 "$log" || true
+}
 
-        TP_PKG_NAME="$name"
-        TP_PKG_VERSION=""
-        TP_PKG_SRCURL=""
-        TP_PKG_SHA256=""
-        TP_PKG_DESCRIPTION=""
-        TP_PKG_LICENSE=""
-        TP_PKG_HOMEPAGE=""
-        TP_PKG_DEPENDS=""
-        TP_PKG_BUILD_DEPENDS=""
-        TP_PKG_LICENSE_FILES=""
-        TP_PKG_CONFIGURE_ARGS=""
-        # shellcheck disable=SC1091
-        . "$dir/build.sh"
-
-        phase="checking the recipe"
-        [ -n "$TP_PKG_VERSION" ] || die "$name: TP_PKG_VERSION is missing"
-        [ -n "$TP_PKG_SRCURL" ] || die "$name: TP_PKG_SRCURL is missing"
-        [ -n "$TP_PKG_DESCRIPTION" ] || die "$name: TP_PKG_DESCRIPTION is missing"
-        [ -n "$TP_PKG_LICENSE" ] || die "$name: TP_PKG_LICENSE is missing"
-        [[ "$TP_PKG_SHA256" =~ ^[0-9a-f]{64}$ ]] || die "$name: TP_PKG_SHA256 must be 64 lowercase hex digits"
-        for dep in ${TP_PKG_BUILD_DEPENDS//,/ }; do
-            [ -e "$deps/.installed/$dep" ] || die "$name needs $dep while it is built; list $dep before it in packages.toml"
-        done
-
-        phase="downloading the source"
-        archive="$(fetch_source "$TP_PKG_SRCURL" "$TP_PKG_SHA256")"
-
-        phase="unpacking the source"
-        srcdir="$work/build/$name"
-        rm -rf "$srcdir"
-        mkdir -p "$srcdir"
-        tar -xf "$archive" -C "$srcdir" --strip-components=1
-        cd "$srcdir"
-
-        phase="applying patches"
-        for patch_file in "$dir"/*.patch; do
-            [ -e "$patch_file" ] || continue
-            patch -p1 < "$patch_file"
-        done
-
-        TP_STAGE="$work/stage/$name"
-        rm -rf "$TP_STAGE"
-        mkdir -p "$TP_STAGE"
-        export TP_PKG_NAME TP_PKG_VERSION TP_STAGE
-
-        phase="configure"
-        tp_step_configure
-        phase="make"
-        tp_step_make
-        phase="install"
-        tp_step_install
-
-        phase="post-processing"
-        install_license "$name"
-        rm -rf "$TP_STAGE$prefix/share/man" "$TP_STAGE$prefix/share/info" "$TP_STAGE$prefix/share/locale"
-        find "$TP_STAGE" -name '*.la' -delete
-        fix_shebangs "$TP_STAGE"
-        strip_binaries "$TP_STAGE"
-
-        phase="installing into the build sysroot"
-        cp -a "$TP_STAGE/." "$deps/"
-        touch "$deps/.installed/$name"
-
-        phase="creating the package"
-        write_deb "$name" "$TP_PKG_VERSION"
-    )
+# True when none of the build dependencies of a package failed or was skipped.
+deps_ok() {
+    local dep
+    for dep in $(recipe_value "$1" TP_PKG_BUILD_DEPENDS | tr ',' ' '); do
+        case " ${failed[*]:-} ${skipped[*]:-} " in
+            *" $dep "*) return 1 ;;
+        esac
+    done
+    return 0
 }
 
 # ---------------------------------------------------------------- main
@@ -276,9 +319,49 @@ build_package() {
 step "Building for $app_id ($arch)"
 echo "prefix: $prefix"
 echo "ndk:    $ndk"
+
+built=()
+failed=()
+skipped=()
 for name in "${packages[@]}"; do
+    [[ "$name" =~ ^[a-z0-9][a-z0-9+._-]*$ ]] || die "invalid package name: $name"
+    if ! deps_ok "$name"; then
+        skipped+=("$name")
+        echo
+        echo "==> Skipping $name: a package it needs was not built"
+        continue
+    fi
+
+    # -e must stay off around the call: inside it the status is read, not acted on.
+    set +e
     build_package "$name"
+    status=$?
+    set -e
+
+    if [ "$status" -eq 0 ]; then
+        built+=("$name")
+    else
+        failed+=("$name")
+        show_failure "$name"
+        if [ "$keep_going" != "1" ]; then
+            die "$name failed"
+        fi
+    fi
 done
 
-step "Done"
+step "Summary for $app_id ($arch)"
+echo "built:   ${built[*]:-none}"
+echo "failed:  ${failed[*]:-none}"
+echo "skipped: ${skipped[*]:-none}"
+if [ "${#failed[@]}" -gt 0 ]; then
+    for name in "${failed[@]}"; do
+        echo "::warning::$name failed for $app_id ($arch)"
+    done
+fi
+if [ "${#skipped[@]}" -gt 0 ]; then
+    for name in "${skipped[@]}"; do
+        echo "::warning::$name was skipped for $app_id ($arch)"
+    done
+fi
+[ "${#built[@]}" -gt 0 ] || die "no package was built"
 ls -lh "$out"
