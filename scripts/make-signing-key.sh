@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# make-signing-key.sh - create the GPG key that signs the Term apt repositories.
+# make-signing-key.sh - create the Ed25519 key pair that signs a repository.
 #
-# Run it once on a trusted machine (the phone is fine). It writes:
-#   keys/term-packages.gpg   public key, commit this file
-#   private-key.asc          private key, store it as a GitHub secret and delete it
+# Usage: scripts/make-signing-key.sh [name]
+#   name  term-packages (default) or term-community
+#
+# keys/<name>.pub        the public key, 64 hex digits: commit it and copy it to TermApp
+# <name>-private-key.pem the private key: store it in a repository secret, then delete the file
 
 set -euo pipefail
 
@@ -12,44 +14,25 @@ die() {
     exit 1
 }
 
-command -v gpg >/dev/null 2>&1 || die "gpg was not found"
+name="${1:-term-packages}"
+[[ "$name" =~ ^[a-z][a-z0-9-]*$ ]] || die "invalid name: $name"
+for tool in openssl tail od tr; do
+    command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
+done
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-public_key="$root/keys/term-packages.gpg"
-private_key="$root/private-key.asc"
-
-if [ -e "$public_key" ] || [ -e "$private_key" ]; then
-    die "$public_key or $private_key already exists; refusing to overwrite"
-fi
-
-gnupg_home="$(mktemp -d)"
-chmod 700 "$gnupg_home"
-export GNUPGHOME="$gnupg_home"
-cleanup() {
-    gpgconf --kill all >/dev/null 2>&1 || true
-    rm -rf "$gnupg_home"
-}
-trap cleanup EXIT
-
-gpg --batch --pinentry-mode loopback --passphrase '' \
-    --quick-generate-key "Term Packages" rsa4096 sign never
-
-fingerprint="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
-[ -n "$fingerprint" ] || die "the key was not created"
+pem="$root/$name-private-key.pem"
+pub="$root/keys/$name.pub"
+[ ! -e "$pub" ] || die "keys/$name.pub already exists; delete it only if you really want a new key"
+[ ! -e "$pem" ] || die "$name-private-key.pem already exists"
 
 mkdir -p "$root/keys"
-gpg --export "$fingerprint" > "$public_key"
-gpg --armor --export-secret-keys "$fingerprint" > "$private_key"
-chmod 600 "$private_key"
+umask 077
+openssl genpkey -algorithm ed25519 -out "$pem"
+openssl pkey -in "$pem" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n' > "$pub"
+echo >> "$pub"
 
-cat <<EOF
-
-Key created: $fingerprint
-
-Next steps:
-  1. Commit keys/term-packages.gpg.
-  2. In the GitHub repository open Settings > Secrets and variables > Actions,
-     create a secret named TERM_GPG_PRIVATE_KEY and paste the whole content of
-     private-key.asc into it.
-  3. Delete private-key.asc from this machine.
-EOF
+echo "public key:  keys/$name.pub"
+echo "  $(cat "$pub")"
+echo "private key: $name-private-key.pem"
+echo "  store its content in a repository secret (TERM_SIGN_KEY for TP), then delete the file"

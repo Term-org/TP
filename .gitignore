@@ -5,3 +5,4 @@ site/
 incoming/
 dist/
 private-key.asc
+*-private-key.pem

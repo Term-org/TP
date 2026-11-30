@@ -127,21 +127,26 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dpkg-dev apt-utils gnupg xz-utils gzip
+          sudo apt-get install -y --no-install-recommends dpkg-dev apt-utils xz-utils gzip openssl
 
-      - name: Import signing key
+      - name: Write the signing key
         env:
-          TERM_GPG_PRIVATE_KEY: ${{ secrets.TERM_GPG_PRIVATE_KEY }}
+          TERM_SIGN_KEY: ${{ secrets.TERM_SIGN_KEY }}
         run: |
-          if [ -z "$TERM_GPG_PRIVATE_KEY" ]; then
-            echo "The secret TERM_GPG_PRIVATE_KEY is not set" >&2
+          if [ -z "$TERM_SIGN_KEY" ]; then
+            echo "The secret TERM_SIGN_KEY is not set" >&2
             exit 1
           fi
-          printf '%s\n' "$TERM_GPG_PRIVATE_KEY" | gpg --batch --import
-          gpg --list-secret-keys --keyid-format long
+          umask 077
+          printf '%s\n' "$TERM_SIGN_KEY" > "$RUNNER_TEMP/sign-key.pem"
+          echo "TERM_SIGN_KEY_FILE=$RUNNER_TEMP/sign-key.pem" >> "$GITHUB_ENV"
 
       - name: Build repositories
         run: bash scripts/build-apt-repo.sh incoming site
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sign-key.pem"
 
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
