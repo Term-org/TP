@@ -13,7 +13,6 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         app_id:
           - app.term.one
@@ -50,7 +49,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config dpkg-dev xz-utils bzip2 patch curl ncurses-bin
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config dpkg-dev xz-utils bzip2 patch curl ncurses-bin perl
 
       - name: Install the Android NDK
         run: |
@@ -58,34 +57,6 @@ jobs:
           yes | "$sdkmanager" --licenses > /dev/null || true
           "$sdkmanager" "ndk;26.1.10909125"
           echo "TP_NDK=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
-
-      - name: Diagnose zlib source
-        run: |
-          set -eux
-
-          URL="https://zlib.net/fossils/zlib-1.3.1.tar.gz"
-
-          curl -fSL \
-            --retry 3 \
-            --retry-all-errors \
-            -D /tmp/zlib-headers.txt \
-            -o /tmp/zlib-test.tar.gz \
-            "$URL"
-
-          echo "===== HTTP HEADERS ====="
-          cat /tmp/zlib-headers.txt
-
-          echo "===== SHA256 ====="
-          sha256sum /tmp/zlib-test.tar.gz
-
-          echo "===== FILE ====="
-          file /tmp/zlib-test.tar.gz
-
-          echo "===== SIZE ====="
-          stat -c '%s bytes' /tmp/zlib-test.tar.gz
-
-          echo "===== GZIP TEST ====="
-          gzip -t /tmp/zlib-test.tar.gz
 
       - name: Build
         env:
