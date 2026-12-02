@@ -365,5 +365,23 @@ if [ "${#skipped[@]}" -gt 0 ]; then
         echo "::warning::$name was skipped for $app_id ($arch)"
     done
 fi
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+        echo "### $app_id ($arch)"
+        echo
+        echo "- built: ${built[*]:-none}"
+        echo "- failed: ${failed[*]:-none}"
+        echo "- skipped: ${skipped[*]:-none}"
+        if [ "${#failed[@]}" -gt 0 ]; then
+            for name in "${failed[@]}"; do
+                echo
+                echo "#### $name"
+                echo '```'
+                { grep -nE 'error:|Error [0-9]|fatal|undefined reference|No such file|cannot find|not found|checksum mismatch|failed' "$logs/$name.log" | grep -v 'Werror' | tail -n 15; } || true
+                echo '```'
+            done
+        fi
+    } >> "$GITHUB_STEP_SUMMARY"
+fi
 [ "${#built[@]}" -gt 0 ] || die "no package was built"
 ls -lh "$out"
