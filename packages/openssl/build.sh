@@ -5,7 +5,7 @@ TP_PKG_LICENSE_FILES="LICENSE.txt"
 TP_PKG_VERSION=3.5.0
 TP_PKG_SRCURL="https://github.com/openssl/openssl/releases/download/openssl-${TP_PKG_VERSION}/openssl-${TP_PKG_VERSION}.tar.gz"
 TP_PKG_SRCURL_MIRRORS="https://www.openssl.org/source/openssl-${TP_PKG_VERSION}.tar.gz"
-TP_PKG_SHA256=
+TP_PKG_SHA256=344d0a79f1a9b08029b0744e2cc401a43f9c90acd1044d09a530b4885a8e9fc0
 TP_PKG_DEPENDS="zlib"
 TP_PKG_BUILD_DEPENDS="zlib"
 

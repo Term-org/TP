@@ -5,7 +5,7 @@ TP_PKG_LICENSE_FILES="COPYING"
 TP_PKG_VERSION=1.24.5
 TP_PKG_SRCURL="https://ftp.gnu.org/gnu/wget/wget-${TP_PKG_VERSION}.tar.gz"
 TP_PKG_SRCURL_MIRRORS="https://ftpmirror.gnu.org/gnu/wget/wget-${TP_PKG_VERSION}.tar.gz"
-TP_PKG_SHA256=
+TP_PKG_SHA256=fa2dc35bab5184ecbc46a9ef83def2aaaa3f4c9f3c97d4bd19dcb07d4da637de
 TP_PKG_DEPENDS="openssl, zlib, ca-certificates"
 TP_PKG_BUILD_DEPENDS="openssl, zlib"
 

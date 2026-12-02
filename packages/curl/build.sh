@@ -5,7 +5,7 @@ TP_PKG_LICENSE_FILES="COPYING"
 TP_PKG_VERSION=8.11.1
 TP_PKG_SRCURL="https://github.com/curl/curl/releases/download/curl-${TP_PKG_VERSION//./_}/curl-${TP_PKG_VERSION}.tar.xz"
 TP_PKG_SRCURL_MIRRORS="https://curl.se/download/curl-${TP_PKG_VERSION}.tar.xz"
-TP_PKG_SHA256=
+TP_PKG_SHA256=c7ca7db48b0909743eaef34250da02c19bc61d4f1dcedd6603f109409536ab56
 TP_PKG_DEPENDS="openssl, zlib, ca-certificates"
 TP_PKG_BUILD_DEPENDS="openssl, zlib"
 

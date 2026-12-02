@@ -5,7 +5,7 @@ TP_PKG_LICENSE_FILES="COPYING"
 TP_PKG_VERSION=5.2
 TP_PKG_SRCURL="https://ftp.gnu.org/gnu/bash/bash-${TP_PKG_VERSION}.tar.gz"
 TP_PKG_SRCURL_MIRRORS="https://ftpmirror.gnu.org/gnu/bash/bash-${TP_PKG_VERSION}.tar.gz"
-TP_PKG_SHA256=
+TP_PKG_SHA256=a139c166df7ff4471c5e0733051642ee5556c1cc8a4a78f145583c5c81ab32fb
 TP_PKG_DEPENDS="ncurses"
 TP_PKG_BUILD_DEPENDS="ncurses"
 
