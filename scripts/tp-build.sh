@@ -99,8 +99,8 @@ export AR="$toolchain/bin/llvm-ar"
 export RANLIB="$toolchain/bin/llvm-ranlib"
 export STRIP="$toolchain/bin/llvm-strip"
 export NM="$toolchain/bin/llvm-nm"
-export CC_FOR_BUILD=gcc
-export BUILD_CC=gcc
+export CC_FOR_BUILD="gcc -std=gnu17"
+export BUILD_CC="gcc -std=gnu17"
 export CFLAGS="-Os -fPIC -ffunction-sections -fdata-sections"
 export CXXFLAGS="$CFLAGS"
 export CPPFLAGS="-I$deps$prefix/include"
@@ -136,6 +136,20 @@ fix_shebangs() {
             sed -i -E "1s@^#![[:space:]]*(/usr)?/bin/(env[[:space:]]+)?@#!$prefix/bin/@" "$file"
         fi
     done < <(find "$base$prefix" -type f -perm -u+x 2>/dev/null)
+}
+
+# A link that points into the staging folder would be broken on the phone; make it relative.
+fix_symlinks() {
+    local base="$1" link target relative
+    while IFS= read -r link; do
+        target="$(readlink "$link")"
+        case "$target" in
+            "$base"/*)
+                relative="$(realpath -m --relative-to="$(dirname "$link")" "$target")"
+                ln -sfn "$relative" "$link"
+                ;;
+        esac
+    done < <(find "$base" -type l)
 }
 
 strip_binaries() {
@@ -212,6 +226,7 @@ recipe_build() {
     set -euo pipefail
     name="$1"
     dir="$root/packages/$name"
+    export TP_RECIPE_DIR="$dir"
     phase="start"
     trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "tp-build: $name failed during: $phase (exit code $rc)" >&2; fi' EXIT
 
@@ -275,6 +290,7 @@ recipe_build() {
     install_license "$name"
     rm -rf "$TP_STAGE$prefix/share/man" "$TP_STAGE$prefix/share/info" "$TP_STAGE$prefix/share/locale"
     find "$TP_STAGE" -name '*.la' -delete
+    fix_symlinks "$TP_STAGE"
     fix_shebangs "$TP_STAGE"
     strip_binaries "$TP_STAGE"
 
