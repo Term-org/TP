@@ -89,6 +89,11 @@ export TP_PREFIX="$prefix"
 export TP_ARCH="$arch"
 export TP_HOST="$host"
 export TP_TRIPLE="$triple"
+case "$arch" in
+    aarch64) export TP_RUST_TARGET="aarch64-linux-android" ;;
+    arm) export TP_RUST_TARGET="armv7-linux-androideabi" ;;
+    x86_64) export TP_RUST_TARGET="x86_64-linux-android" ;;
+esac
 export TP_API="$api"
 export TP_DEPS="$deps"
 export TP_NDK="$ndk"
